@@ -150,6 +150,17 @@ class SharpDialogSpec(
     val dismissOnScrimClick: Boolean = true,
     /** 自定义内容；提供时优先于 [message]。 */
     val content: (@Composable () -> Unit)? = null,
+    /**
+     * 弹窗被关闭时回调（点遮罩 / 按返回键 / 点按钮 / 调 dismiss）。
+     *
+     * 为什么需要：调用方常以「一个布尔量」控制内容是否参与组合
+     * （如聊天页的 `showFilesSheet`）。弹窗本体由 SharpDialog 直接 dismiss 时，
+     * 那个布尔量不会跟着变 —— 于是它一直停在 true，
+     * 下次再点按钮写同一个值不会触发重组，现象就是
+     * 「弹窗关掉之后再点打不开了」。
+     * 有了这个回调，调用方能在关闭的瞬间把状态收回去。
+     */
+    val onDismiss: (() -> Unit)? = null,
 )
 
 /**
@@ -241,9 +252,15 @@ class SharpDialogController {
     }
 
     fun dismiss() {
+        val dismissed = current
         nav = SheetNav.RESET
         backStack.clear()
         current = null
+        // 外部子页栈的状态必须一并清掉：否则关掉弹窗后，
+        // 下一次打开别的弹窗时 canGoBack 会被这份残留状态误判为 true。
+        externalBackHandler = null
+        externalBackAvailable = false
+        dismissed?.onDismiss?.invoke()
     }
 
     /**
@@ -685,14 +702,12 @@ private fun BoxScope.SharpDialogLayer(controller: SharpDialogController) {
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // ── 系统返回键 ──────────────────────────────────────────────
-                // 用户规范：「按下 android 系统返回键也是触发弹窗页面返回」。
-                // 关闭弹窗的唯一途径是点击遮罩（或显式按钮），所以这里**不做** back()，
-                // 而是：有上级 -> 回上一级；已在顶层 -> 什么也不做（吞掉事件，
-                // 避免误触把底层页面也退掉）。
+                // 用户规范（2026-12-22 更新）：
+                //   弹窗响应安卓返回键 —— 若已进入子页面则返回上级弹窗页面，
+                //   否则（在顶层）关闭弹窗。
+                // 必须吞掉事件，否则会连带把底层页面也退掉。
                 BackHandler(enabled = true) {
-                    // 有可返回的上级 → 返回上一级；已在顶层 → 吞掉事件
-                    // （关闭弹窗只能点遮罩，这是用户明确的规范）
-                    if (controller.canGoBack) controller.back()
+                    if (controller.canGoBack) controller.back() else controller.dismiss()
                 }
 
                 DialogHeader(

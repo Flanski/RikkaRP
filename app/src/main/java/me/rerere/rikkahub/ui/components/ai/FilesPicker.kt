@@ -92,6 +92,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
@@ -191,6 +192,9 @@ internal fun FilesPicker(
     val spec = SharpDialogSpec(
         title = dialogTitle,
         placement = SharpDialogPlacement.Bottom,
+        // 被遮罩/返回键/按钮关掉时，把聊天页的 showFilesSheet 收回 false。
+        // 不收的话它一直停在 true，再点加号写同样的值不触发重组 → 「打不开」。
+        onDismiss = onDismiss,
         content = {
     AnimatedContent(
         targetState = page,
@@ -248,9 +252,9 @@ internal fun FilesPicker(
 
             FilesPickerPage.MAIN -> Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 16.dp),
+                    .fillMaxWidth(),
+                // 边距统一由 SharpDialog 的内容区给（四边都是 16），
+                // 这里不再额外加 padding —— 以前加过一次 16，导致左右 32 而顶部 16。
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 AttachmentGrid(
@@ -419,6 +423,17 @@ internal fun FilesPicker(
     )
     // 首次 show、之后只更新内容：assistant / settings / page 变了都要跟着刷
     SideEffect { dialog.showOrUpdate(spec) }
+
+    // 本组件离场时（比如选完附件后 showFilesSheet=false）把弹窗一并关掉。
+    // 否则 controller.current 仍然指向刚才的 spec，弹窗会留在屏幕上。
+    // 只关「当前确实是本弹窗」的情况，避免误关别人刚打开的弹窗。
+    val lastSpec = remember { arrayOfNulls<SharpDialogSpec>(1) }
+    lastSpec[0] = spec
+    DisposableEffect(Unit) {
+        onDispose {
+            if (dialog.current === lastSpec[0]) dialog.dismiss()
+        }
+    }
 
     if (showCwdSheet && boundWorkspace != null) {
         WorkspaceCwdPickerSheet(

@@ -394,9 +394,18 @@ fun ChatInput(
         }
     }
 
-    ModelListSheet(
+    // 模型选择弹窗：移植自 Litchi 的「选择模型」弹窗
+    // （厂商 tab + 模型列表 + 思考深度滑杆 + 取消/确定）。
+    // 用 SharpDialog 承载，和全库其它弹窗同一套底弹窗。
+    ModelPickerSheet(
         state = modelListState,
-        onSelect = onUpdateChatModel,
+        reasoningLevel = assistant.reasoningLevel,
+        onConfirm = { model, level ->
+            onUpdateChatModel(model)
+            if (level != assistant.reasoningLevel) {
+                onUpdateAssistant(assistant.copy(reasoningLevel = level))
+            }
+        },
     )
 }
 
